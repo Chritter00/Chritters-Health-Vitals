@@ -118,13 +118,15 @@ object Format {
             )
         }
 
+        val maxDurationHours = 15L * 24L // 360 hours
         val elapsedMs = (nowMs - startTimeMs).coerceAtLeast(0L)
-        val totalHours = elapsedMs / (3600 * 1000L)
-        val days = elapsedMs / (24 * 3600 * 1000L)
-        val hours = totalHours % 24
-        val sensorDays = totalHours / 24
-        val remainingHours = totalHours % 24
+        val elapsedHours = elapsedMs / (3600L * 1000L)
+        val remainingHoursTotal = (maxDurationHours - elapsedHours).coerceAtLeast(0L)
+        val remainingDays = remainingHoursTotal / 24L
 
+        val days = elapsedMs / (24L * 3600L * 1000L)
+        val hours = elapsedHours % 24L
+        val sensorDays = elapsedHours / 24L
         val ageStr = "${days}d ${hours}h"
 
         val state: CgmSensorState
@@ -134,27 +136,39 @@ object Format {
         val borderColor: Color
         val fullText: String
 
-        if (sensorDays < 12L) {
-            state = CgmSensorState.NORMAL
-            dotColor = Color(0xFF34C759)
-            textColor = Color(0xFF32D74B)
-            badgeBg = Color(0xFF34C759).copy(alpha = 0.14f)
-            borderColor = Color(0xFF34C759).copy(alpha = 0.35f)
-            fullText = "Day $sensorDays"
-        } else if (sensorDays in 12L..13L) {
-            state = CgmSensorState.EXPIRING_SOON
-            dotColor = Color(0xFFFF9500)
-            textColor = Color(0xFFFF9F0A)
-            badgeBg = Color(0xFFFF9500).copy(alpha = 0.14f)
-            borderColor = Color(0xFFFF9500).copy(alpha = 0.35f)
-            fullText = "Day $sensorDays · ${remainingHours}h"
-        } else {
-            state = CgmSensorState.CRITICAL
-            dotColor = Color(0xFFFF3B30)
-            textColor = Color(0xFFFF453A)
-            badgeBg = Color(0xFFFF3B30).copy(alpha = 0.14f)
-            borderColor = Color(0xFFFF3B30).copy(alpha = 0.35f)
-            fullText = "Day $sensorDays · ${remainingHours}h"
+        when {
+            remainingHoursTotal == 0L -> {
+                state = CgmSensorState.CRITICAL
+                dotColor = Color(0xFFFF3B30)
+                textColor = Color(0xFFFF453A)
+                badgeBg = Color(0xFFFF3B30).copy(alpha = 0.14f)
+                borderColor = Color(0xFFFF3B30).copy(alpha = 0.35f)
+                fullText = "Expired"
+            }
+            remainingHoursTotal in 1L..23L -> {
+                state = CgmSensorState.CRITICAL
+                dotColor = Color(0xFFFF3B30)
+                textColor = Color(0xFFFF453A)
+                badgeBg = Color(0xFFFF3B30).copy(alpha = 0.14f)
+                borderColor = Color(0xFFFF3B30).copy(alpha = 0.35f)
+                fullText = "${remainingHoursTotal}h left"
+            }
+            remainingHoursTotal in 24L..72L -> {
+                state = CgmSensorState.EXPIRING_SOON
+                dotColor = Color(0xFFFF9500)
+                textColor = Color(0xFFFF9F0A)
+                badgeBg = Color(0xFFFF9500).copy(alpha = 0.14f)
+                borderColor = Color(0xFFFF9500).copy(alpha = 0.35f)
+                fullText = "${remainingDays}d left"
+            }
+            else -> {
+                state = CgmSensorState.NORMAL
+                dotColor = Color(0xFF34C759)
+                textColor = Color(0xFF32D74B)
+                badgeBg = Color(0xFF34C759).copy(alpha = 0.14f)
+                borderColor = Color(0xFF34C759).copy(alpha = 0.35f)
+                fullText = "${remainingDays}d left"
+            }
         }
 
         return CgmSensorAgeInfo(
@@ -162,8 +176,8 @@ object Format {
             fullStatusText = fullText,
             days = days,
             hours = hours,
-            totalHours = totalHours,
-            remainingHours = remainingHours,
+            totalHours = elapsedHours,
+            remainingHours = remainingHoursTotal,
             sensorDays = sensorDays,
             state = state,
             color = dotColor,
