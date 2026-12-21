@@ -1,0 +1,3 @@
+-keep class com.samsung.android.sdk.health.data.** { *; }
+-dontwarn androidx.databinding.**
+-keep class com.chritter.healthvitals.model.** { *; }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="steps_green">#52D11D</color>
+    <color name="glucose_green">#22C55E</color>
+</resources>

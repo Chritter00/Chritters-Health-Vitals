@@ -1,0 +1,413 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 6,
+    "identityHash": "43b33e1b2136c834b8443225e008e3d7",
+    "entities": [
+      {
+        "tableName": "glucose_readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`minute_bucket` INTEGER NOT NULL, `timestamp_ms` INTEGER NOT NULL, `mgdl` REAL NOT NULL, `is_gdh` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`minute_bucket`))",
+        "fields": [
+          {
+            "fieldPath": "minuteBucket",
+            "columnName": "minute_bucket",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mgdl",
+            "columnName": "mgdl",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isGdh",
+            "columnName": "is_gdh",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "minute_bucket"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "healthlog_sync_outbox",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`client_entry_id` TEXT NOT NULL, `metric_type` TEXT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `payload_json` TEXT NOT NULL, `sync_status` TEXT NOT NULL, `last_synced_at_ms` INTEGER, `retry_count` INTEGER NOT NULL, `error_message` TEXT, PRIMARY KEY(`client_entry_id`))",
+        "fields": [
+          {
+            "fieldPath": "clientEntryId",
+            "columnName": "client_entry_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "metricType",
+            "columnName": "metric_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadJson",
+            "columnName": "payload_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "syncStatus",
+            "columnName": "sync_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncedAtMs",
+            "columnName": "last_synced_at_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "retryCount",
+            "columnName": "retry_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "errorMessage",
+            "columnName": "error_message",
+            "affinity": "TEXT",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "client_entry_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_sync_status",
+            "unique": false,
+            "columnNames": [
+              "sync_status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_sync_status` ON `${TABLE_NAME}` (`sync_status`)"
+          },
+          {
+            "name": "idx_outbox_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_outbox_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "device_status_intervals",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `start_time_ms` INTEGER NOT NULL, `end_time_ms` INTEGER, `reason` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startTimeMs",
+            "columnName": "start_time_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endTimeMs",
+            "columnName": "end_time_ms",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_status_start",
+            "unique": false,
+            "columnNames": [
+              "start_time_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_status_start` ON `${TABLE_NAME}` (`start_time_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "stress_readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`timestamp_ms` INTEGER NOT NULL, `hr` REAL NOT NULL, `rmssd_ms` INTEGER NOT NULL, `ln_rmssd` REAL NOT NULL, `z_hrv` REAL NOT NULL, `z_hr` REAL NOT NULL, `z_stress` REAL NOT NULL, `stress_score` INTEGER NOT NULL, `is_on_wrist` INTEGER NOT NULL DEFAULT 1, `is_charging` INTEGER NOT NULL DEFAULT 0, `is_awake_resting` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`timestamp_ms`))",
+        "fields": [
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hr",
+            "columnName": "hr",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rmssdMs",
+            "columnName": "rmssd_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lnRmssd",
+            "columnName": "ln_rmssd",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zHrv",
+            "columnName": "z_hrv",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zHr",
+            "columnName": "z_hr",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zStress",
+            "columnName": "z_stress",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stressScore",
+            "columnName": "stress_score",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOnWrist",
+            "columnName": "is_on_wrist",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "isCharging",
+            "columnName": "is_charging",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isAwakeResting",
+            "columnName": "is_awake_resting",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "timestamp_ms"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_stress_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_stress_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "heart_rate_readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`timestamp_ms` INTEGER NOT NULL, `bpm` INTEGER NOT NULL, `is_on_wrist` INTEGER NOT NULL DEFAULT 1, `is_charging` INTEGER NOT NULL DEFAULT 0, `source` TEXT NOT NULL DEFAULT 'WATCH_LIVE', PRIMARY KEY(`timestamp_ms`))",
+        "fields": [
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bpm",
+            "columnName": "bpm",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOnWrist",
+            "columnName": "is_on_wrist",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "isCharging",
+            "columnName": "is_charging",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'WATCH_LIVE'"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "timestamp_ms"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_hr_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_hr_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "skin_temp_readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`timestamp_ms` INTEGER NOT NULL, `temp_f` REAL NOT NULL, `baseline_f` REAL NOT NULL DEFAULT 0.0, `delta_f` REAL NOT NULL DEFAULT 0.0, `status` TEXT NOT NULL DEFAULT '', `is_on_wrist` INTEGER NOT NULL DEFAULT 1, `is_charging` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`timestamp_ms`))",
+        "fields": [
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tempF",
+            "columnName": "temp_f",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baselineF",
+            "columnName": "baseline_f",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "deltaF",
+            "columnName": "delta_f",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0.0"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "isOnWrist",
+            "columnName": "is_on_wrist",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "isCharging",
+            "columnName": "is_charging",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "timestamp_ms"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_skin_temp_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_skin_temp_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '43b33e1b2136c834b8443225e008e3d7')"
+    ]
+  }
+}

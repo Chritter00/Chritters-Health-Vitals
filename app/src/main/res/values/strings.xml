@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Chritters Health Vitals</string>
+    <string name="widget_vitals_label">Vitals Overview</string>
+    <string name="widget_compact_label">Daily Snapshot</string>
+    <string name="widget_tir_label">Time in Range</string>
+    <string name="widget_glucose_label">Blood Glucose</string>
+    <string name="widget_vitals_desc">Glucose, heart rate and steps overview</string>
+    <string name="widget_compact_desc">Compact glucose, heart rate and steps snapshot</string>
+    <string name="widget_tir_desc">Glucose time in range breakdown and statistics</string>
+    <string name="widget_glucose_desc">Blood glucose reading and multi-zone trend graph</string>
+</resources>

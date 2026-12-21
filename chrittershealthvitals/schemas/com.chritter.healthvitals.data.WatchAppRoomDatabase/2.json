@@ -1,0 +1,209 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "8769f7e851be5b99db943ce782ab424e",
+    "entities": [
+      {
+        "tableName": "watch_stress_readings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`timestamp_ms` INTEGER NOT NULL, `hr` REAL NOT NULL, `rmssd_ms` INTEGER NOT NULL, `ln_rmssd` REAL NOT NULL, `z_hrv` REAL NOT NULL, `z_hr` REAL NOT NULL, `z_stress` REAL NOT NULL, `stress_score` INTEGER NOT NULL, `is_on_wrist` INTEGER NOT NULL DEFAULT 1, `is_charging` INTEGER NOT NULL DEFAULT 0, `is_awake_resting` INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(`timestamp_ms`))",
+        "fields": [
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hr",
+            "columnName": "hr",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rmssdMs",
+            "columnName": "rmssd_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lnRmssd",
+            "columnName": "ln_rmssd",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zHrv",
+            "columnName": "z_hrv",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zHr",
+            "columnName": "z_hr",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zStress",
+            "columnName": "z_stress",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stressScore",
+            "columnName": "stress_score",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOnWrist",
+            "columnName": "is_on_wrist",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "isCharging",
+            "columnName": "is_charging",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isAwakeResting",
+            "columnName": "is_awake_resting",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "timestamp_ms"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_watch_stress_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_watch_stress_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "watch_vitals_outbox",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `timestamp_ms` INTEGER NOT NULL, `bpm` INTEGER NOT NULL, `hrv_rmssd_ms` INTEGER NOT NULL, `stress_level` TEXT NOT NULL, `is_stress_calibrating` INTEGER NOT NULL, `stress_score` INTEGER NOT NULL, `skin_temp_f` REAL NOT NULL, `skin_temp_baseline_f` REAL NOT NULL, `skin_temp_delta_f` REAL NOT NULL, `skin_temp_status` TEXT NOT NULL, `is_on_wrist` INTEGER NOT NULL, `is_charging` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestampMs",
+            "columnName": "timestamp_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bpm",
+            "columnName": "bpm",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hrvRmssdMs",
+            "columnName": "hrv_rmssd_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stressLevel",
+            "columnName": "stress_level",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isStressCalibrating",
+            "columnName": "is_stress_calibrating",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stressScore",
+            "columnName": "stress_score",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "skinTempF",
+            "columnName": "skin_temp_f",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "skinTempBaselineF",
+            "columnName": "skin_temp_baseline_f",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "skinTempDeltaF",
+            "columnName": "skin_temp_delta_f",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "skinTempStatus",
+            "columnName": "skin_temp_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOnWrist",
+            "columnName": "is_on_wrist",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCharging",
+            "columnName": "is_charging",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_watch_outbox_timestamp",
+            "unique": false,
+            "columnNames": [
+              "timestamp_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_watch_outbox_timestamp` ON `${TABLE_NAME}` (`timestamp_ms`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8769f7e851be5b99db943ce782ab424e')"
+    ]
+  }
+}

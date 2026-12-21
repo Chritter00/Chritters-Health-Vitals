@@ -1,0 +1,76 @@
+# Gradle & Build Artifacts
+.gradle/
+build/
+*/build/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# Compiled Packages & Release Outputs
+*.apk
+*.aab
+*.ap_
+*.dex
+release/
+app/release/
+chrittershealthvitals/release/
+
+# Local SDK & IDE Config
+local.properties
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+hs_err_pid*
+
+# Signing Keys, Keystores & Certificates
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+key.properties
+keystore.properties
+signing.properties
+
+# Secrets, Environment Files & API Keys
+.env
+.env.*
+*.env
+secrets.properties
+api_keys.properties
+google-services.json
+firebase-debug.log
+*credentials*.json
+*secret*.json
+*token*.json
+*.token
+
+# Local Health / Database / Token Dumps
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*health*dump*
+*glucose*dump*
+*vitals*dump*
+*export*.csv
+*export*.json
+
+# Large Local ML Model Files
+*.task
+*.litertlm
+*.tflite
+
+# Unused Root Duplicates (required AARs live under app/libs/ and chrittershealthvitals/libs/)
+/*.aar
+/docs.7z
+

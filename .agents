@@ -1,0 +1,6 @@
+# HealthVitals V2 Architecture Rules
+@./V1_ARCHITECTURE_SPEC.md
+
+- Follow Section 10 (Version 2 Modernization Roadmap) for all new and refactored code.
+- Never use `runBlocking` in repositories or DAOs; use suspend functions and Kotlin Flow.
+- Keep UI state in ViewModels and data transformations in UseCases on `Dispatchers.Default`.
