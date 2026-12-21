@@ -3,6 +3,8 @@ package com.chritter.healthvitals.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import com.chritter.healthvitals.data.WatchConnectionStatus
+import com.chritter.healthvitals.data.WatchVitalsRepository
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -448,9 +450,13 @@ fun SettingsScreen(
                         val relativeTimeText = remember(settingsState.watchLastUpdatedMs, currentTimeMs) {
                             formatRelativeSyncTime(settingsState.watchLastUpdatedMs, currentTimeMs)
                         }
-                        val isWatchLiveConnected = settingsState.isWatchConnected &&
+                        val watchStatus = when {
+                            !settingsState.isWatchNodeReachable -> WatchConnectionStatus.DISCONNECTED
                             settingsState.watchLastSeenMs > 0L &&
-                            (currentTimeMs - settingsState.watchLastSeenMs) <= com.chritter.healthvitals.data.WatchVitalsRepository.CONNECTION_STALE_TIMEOUT_MS
+                                (currentTimeMs - settingsState.watchLastSeenMs) <= WatchVitalsRepository.CONNECTION_LIVE_TIMEOUT_MS ->
+                                WatchConnectionStatus.CONNECTED_LIVE
+                            else -> WatchConnectionStatus.CONNECTED_DELAYED
+                        }
 
                         // ---- 1. TOP PINNED CARD: HARDWARE & SYNC STATUS ----------------
                         Card(
@@ -505,35 +511,54 @@ fun SettingsScreen(
                                                 .fillMaxWidth()
                                                 .padding(vertical = 8.dp)
                                         ) {
-                                            if (isWatchLiveConnected) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .background(Color(0xFF22C55E), shape = CircleShape)
-                                                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "Connected",
-                                                        color = Color(0xFF0F172A),
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
+                                            when (watchStatus) {
+                                                WatchConnectionStatus.CONNECTED_LIVE -> {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(Color(0xFF22C55E), shape = CircleShape)
+                                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Connected",
+                                                            color = Color(0xFF0F172A),
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
                                                 }
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .background(Color(0xFF3F2022), shape = CircleShape)
-                                                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "Disconnected",
-                                                        color = Color(0xFFF87171),
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
+                                                WatchConnectionStatus.CONNECTED_DELAYED -> {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(Color(0xFF3B2F12), shape = CircleShape)
+                                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Delayed",
+                                                            color = Color(0xFFFBBF24),
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
+                                                }
+                                                WatchConnectionStatus.DISCONNECTED -> {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .background(Color(0xFF3F2022), shape = CircleShape)
+                                                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "Disconnected",
+                                                            color = Color(0xFFF87171),
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                    }
                                                 }
                                             }
 
@@ -578,12 +603,16 @@ fun SettingsScreen(
                                         }
 
                                         Text(
-                                            text = if (isWatchLiveConnected) {
-                                                relativeTimeText
-                                            } else {
-                                                "Waiting for watch • $relativeTimeText"
+                                            text = when (watchStatus) {
+                                                WatchConnectionStatus.CONNECTED_LIVE -> relativeTimeText
+                                                WatchConnectionStatus.CONNECTED_DELAYED -> "Waiting for next reading • $relativeTimeText"
+                                                WatchConnectionStatus.DISCONNECTED -> "Waiting for watch • $relativeTimeText"
                                             },
-                                            color = if (isWatchLiveConnected) Color(0xFF9CA3AF) else Color(0xFFFCA5A5),
+                                            color = when (watchStatus) {
+                                                WatchConnectionStatus.CONNECTED_LIVE -> Color(0xFF9CA3AF)
+                                                WatchConnectionStatus.CONNECTED_DELAYED -> Color(0xFFFBBF24)
+                                                WatchConnectionStatus.DISCONNECTED -> Color(0xFFFCA5A5)
+                                            },
                                             fontSize = 13.sp
                                         )
                                     }
@@ -1887,7 +1916,12 @@ fun SettingsScreen(
                     ) {
                         val logText = buildString {
                             append("• Health Connect: ").append(settingsState.healthConnectStatusText).append("\n")
-                            append("• Watch Status: ").append(if (settingsState.isWatchConnected) "Connected" else "Disconnected").append("\n")
+                            val statusLabel = when (settingsState.watchConnectionStatus) {
+                                WatchConnectionStatus.CONNECTED_LIVE -> "Connected"
+                                WatchConnectionStatus.CONNECTED_DELAYED -> "Connected (Delayed Sync)"
+                                WatchConnectionStatus.DISCONNECTED -> "Disconnected"
+                            }
+                            append("• Watch Status: ").append(statusLabel).append("\n")
                             append("• Nightscout: ").append(if (settingsState.isNightscoutConfigured) "Configured (${settingsState.nightscoutUrl})" else "Not Set").append("\n")
                             append("• HealthLog Base URL: ").append(if (settingsState.healthLogBaseUrl.isNotBlank()) settingsState.healthLogBaseUrl else "Not Set").append("\n")
                             append("• Pending Outbox Entries: ").append(outboxStats.pendingCount).append("\n")

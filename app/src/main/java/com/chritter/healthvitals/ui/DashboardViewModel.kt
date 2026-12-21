@@ -9,6 +9,7 @@ import com.chritter.healthvitals.data.AppPrefs
 import com.chritter.healthvitals.data.HealthDataRepository
 import com.chritter.healthvitals.data.SettingsUpdateNotifier
 import com.chritter.healthvitals.data.UserProfileRepository
+import com.chritter.healthvitals.data.WatchConnectionStatus
 import com.chritter.healthvitals.data.WatchVitalsRepository
 import com.chritter.healthvitals.data.getReadinessLabel
 import com.chritter.healthvitals.model.DailyEnergyScore
@@ -32,6 +33,9 @@ data class SettingsUiState(
 
 data class DashboardUiState(
     val isWatchConnected: Boolean = false,
+    val isWatchNodeReachable: Boolean = false,
+    val watchConnectionStatus: WatchConnectionStatus = WatchConnectionStatus.DISCONNECTED,
+    val watchLastPacketReceivedMs: Long = 0L,
     val isWatchOnWrist: Boolean = false,
     val isCharging: Boolean = false,
     val liveHeartRate: Int? = null,
@@ -127,8 +131,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         _connectionTickMs
     ) { watchState, settings, userProfile, nowMs ->
         val isConnected = watchState.isEffectivelyConnected(nowMs)
+        val connectionStatus = watchState.connectionStatus(nowMs)
         DashboardUiState(
             isWatchConnected = isConnected,
+            isWatchNodeReachable = watchState.isNodeReachable,
+            watchConnectionStatus = connectionStatus,
+            watchLastPacketReceivedMs = watchState.lastPacketReceivedMs,
             isWatchOnWrist = watchState.isOnWrist,
             isCharging = watchState.isCharging,
             liveHeartRate = watchState.liveHr,
@@ -159,8 +167,12 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = watchRepo.state.value.let { watchState ->
             val isConnected = watchState.isEffectivelyConnected()
+            val connectionStatus = watchState.connectionStatus()
             DashboardUiState(
                 isWatchConnected = isConnected,
+                isWatchNodeReachable = watchState.isNodeReachable,
+                watchConnectionStatus = connectionStatus,
+                watchLastPacketReceivedMs = watchState.lastPacketReceivedMs,
                 isWatchOnWrist = watchState.isOnWrist,
                 isCharging = watchState.isCharging,
                 liveHeartRate = watchState.liveHr,

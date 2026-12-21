@@ -225,6 +225,53 @@ class VitalsChartGapAnchoringTest {
     }
 
     @Test
+    fun downsampleSkinTempPointsForHistory_preservesPostChargingPointsAcross6hWindow() {
+        val windowStart = 1_700_000_000_000L
+        val windowEnd = windowStart + 6 * hourMs
+        val gapStart = windowStart + 10 * minuteMs
+        val gapEnd = windowStart + 45 * minuteMs
+
+        val rawPoints = ArrayList<TimestampedTempPoint>()
+        // Pre-charging points
+        rawPoints.add(TimestampedTempPoint(windowStart + 5 * minuteMs, 91.2f, isOnWrist = true, isCharging = false))
+        // High-frequency post-charging points every 2 seconds for ~5 hours (~9000 points > 1500)
+        var t = gapEnd + 30_000L
+        while (t <= windowEnd) {
+            rawPoints.add(TimestampedTempPoint(t, 91.6f, isOnWrist = true, isCharging = false))
+            t += 2_000L
+        }
+
+        val downsampled = com.chritter.healthvitals.data.downsampleSkinTempPointsForHistory(rawPoints, maxPoints = 1500)
+        val statusIntervals = listOf(
+            DeviceStatusInterval(
+                startTimeMs = gapStart,
+                endTimeMs = gapEnd,
+                reason = VitalsGapReason.CHARGING
+            )
+        )
+
+        val tempData = prepareSkinTempChartData(
+            timestampedPoints = downsampled,
+            timestampedStressPoints = emptyList(),
+            isWatchOnWrist = true,
+            isCharging = false,
+            history = emptyList(),
+            currentTemp = 91.6f,
+            baselineTemp = 91.0f,
+            windowStartMs = windowStart,
+            windowEndMs = windowEnd,
+            timelineHours = 6,
+            lastWristOnTimeMs = 0L,
+            gapLimitMs = 15 * minuteMs,
+            statusIntervals = statusIntervals
+        )
+
+        assertEquals(2, tempData.segments.size)
+        assertEquals(gapStart, tempData.segments[0].last().timeMs)
+        assertEquals(gapEnd, tempData.segments[1].first().timeMs)
+    }
+
+    @Test
     fun stressChart_showsCalibratingBandAfterChargingGapWhenTempPointsExist() {
         val windowStart = 1_700_000_000_000L
         val windowEnd = windowStart + 6 * hourMs

@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import com.chritter.healthvitals.data.WatchConnectionStatus
 import com.chritter.healthvitals.model.SleepData
 import com.chritter.healthvitals.model.StressMapper
 import androidx.compose.foundation.BorderStroke
@@ -2684,22 +2685,33 @@ fun LiveStressCard(
 
             // Footer: Strict priority status label + optional sync timestamp
             val timeAgoStr = formatTimeAgo(uiState.watchLastUpdated)
-            val statusLabel = when {
-                !uiState.isWatchConnected -> "Disconnected • Waiting for watch"
-                uiState.isCharging -> "Watch Charging"
-                !uiState.isWatchOnWrist -> "Off Wrist"
-                uiState.isStressCalibrating -> "Calibrating"
-                else -> "On Wrist"
+            val connectionStatus = uiState.watchConnectionStatus
+            val statusLabel = when (connectionStatus) {
+                WatchConnectionStatus.DISCONNECTED -> "Disconnected • Waiting for watch"
+                WatchConnectionStatus.CONNECTED_DELAYED -> "Connected • Delayed sync"
+                WatchConnectionStatus.CONNECTED_LIVE -> when {
+                    uiState.isCharging -> "Watch Charging"
+                    !uiState.isWatchOnWrist -> "Off Wrist"
+                    uiState.isStressCalibrating -> "Calibrating"
+                    else -> "On Wrist"
+                }
             }
-            val footerText = if ((!uiState.isWatchConnected || showSyncTimestamps) && uiState.watchLastUpdated > 0L) {
+            val showTimestamp = (connectionStatus != WatchConnectionStatus.CONNECTED_LIVE || showSyncTimestamps) &&
+                uiState.watchLastUpdated > 0L
+            val footerText = if (showTimestamp) {
                 "$statusLabel • Last synced $timeAgoStr ago"
             } else {
                 statusLabel
             }
+            val footerColor = when (connectionStatus) {
+                WatchConnectionStatus.CONNECTED_LIVE -> Palette.TextSecondary
+                WatchConnectionStatus.CONNECTED_DELAYED -> Color(0xFFFBBF24)
+                WatchConnectionStatus.DISCONNECTED -> Color(0xFFFCA5A5)
+            }
 
             Text(
                 text = footerText,
-                color = if (uiState.isWatchConnected) Palette.TextSecondary else Color(0xFFFCA5A5),
+                color = footerColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -2891,24 +2903,35 @@ fun SkinTempCard(
             )
 
             // Footer: Separate Wrist/Charging State from Sync Staleness
-            val wristStr = when {
-                !uiState.isWatchConnected -> "Disconnected • Waiting for watch"
-                !uiState.isWatchOnWrist && uiState.isCharging -> "Watch Charging"
-                !uiState.isWatchOnWrist -> "Watch Off-Wrist"
-                uiState.isCharging -> "On Wrist (Charging)"
-                else -> "On Wrist"
+            val connectionStatus = uiState.watchConnectionStatus
+            val wristStr = when (connectionStatus) {
+                WatchConnectionStatus.DISCONNECTED -> "Disconnected • Waiting for watch"
+                WatchConnectionStatus.CONNECTED_DELAYED -> "Connected • Delayed sync"
+                WatchConnectionStatus.CONNECTED_LIVE -> when {
+                    !uiState.isWatchOnWrist && uiState.isCharging -> "Watch Charging"
+                    !uiState.isWatchOnWrist -> "Watch Off-Wrist"
+                    uiState.isCharging -> "On Wrist (Charging)"
+                    else -> "On Wrist"
+                }
             }
             val syncAgeStr = formatTimeAgo(uiState.watchLastUpdated)
-            val syncStr = if ((!uiState.isWatchConnected || showSyncTimestamps) && uiState.watchLastUpdated > 0L) {
+            val showTimestamp = (connectionStatus != WatchConnectionStatus.CONNECTED_LIVE || showSyncTimestamps) &&
+                uiState.watchLastUpdated > 0L
+            val syncStr = if (showTimestamp) {
                 " • Last synced $syncAgeStr ago"
             } else {
                 ""
             }
             val footerText = "$wristStr$syncStr"
+            val footerColor = when (connectionStatus) {
+                WatchConnectionStatus.CONNECTED_LIVE -> Palette.TextSecondary
+                WatchConnectionStatus.CONNECTED_DELAYED -> Color(0xFFFBBF24)
+                WatchConnectionStatus.DISCONNECTED -> Color(0xFFFCA5A5)
+            }
 
             Text(
                 text = footerText,
-                color = if (uiState.isWatchConnected) Palette.TextSecondary else Color(0xFFFCA5A5),
+                color = footerColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
             )

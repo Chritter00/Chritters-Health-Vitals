@@ -327,6 +327,12 @@ interface SkinTempReadingDao {
     @Query("SELECT * FROM skin_temp_readings WHERE timestamp_ms > :cutoffMs ORDER BY timestamp_ms ASC LIMIT :limit")
     suspend fun loadReadingsSinceLimited(cutoffMs: Long, limit: Int = 500): List<SkinTempReadingEntity>
 
+    @Query("SELECT COUNT(*) FROM skin_temp_readings")
+    suspend fun getRowCount(): Int
+
+    @Query("SELECT * FROM skin_temp_readings ORDER BY timestamp_ms DESC LIMIT 1")
+    suspend fun getLatestReading(): SkinTempReadingEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(reading: SkinTempReadingEntity)
 

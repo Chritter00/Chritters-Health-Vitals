@@ -10,6 +10,7 @@ import com.chritter.healthvitals.data.HealthDataRepository
 import com.chritter.healthvitals.data.HealthLogSyncManager
 import com.chritter.healthvitals.data.NightscoutSyncManager
 import com.chritter.healthvitals.data.SettingsUpdateNotifier
+import com.chritter.healthvitals.data.WatchConnectionStatus
 import com.chritter.healthvitals.data.WatchVitalsRepository
 import com.chritter.healthvitals.data.cleanHealthLogUrl
 import com.chritter.healthvitals.data.cleanNightscoutUrl
@@ -35,6 +36,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 data class FullSettingsState(
     // Hardware & Sync
     val isWatchConnected: Boolean = false,
+    val isWatchNodeReachable: Boolean = false,
+    val watchConnectionStatus: WatchConnectionStatus = WatchConnectionStatus.DISCONNECTED,
     val watchName: String = "Galaxy Watch6 Classic",
     val watchLastUpdatedMs: Long = 0L,
     val watchLastSeenMs: Long = 0L,
@@ -173,6 +176,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 val formattedName = if (watchState.watchName.isNotBlank()) watchState.watchName.substringBefore(" (").trim() else "Galaxy Watch6 Classic"
                 _settingsState.value = _settingsState.value.copy(
                     isWatchConnected = watchState.isEffectivelyConnected(),
+                    isWatchNodeReachable = watchState.isNodeReachable,
+                    watchConnectionStatus = watchState.connectionStatus(),
                     watchName = formattedName,
                     watchLastUpdatedMs = watchState.lastUpdated,
                     watchLastSeenMs = watchState.lastSeenMs
@@ -188,6 +193,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 val watchState = watchRepo.state.value
                 _settingsState.value = _settingsState.value.copy(
                     isWatchConnected = watchState.isEffectivelyConnected(),
+                    isWatchNodeReachable = watchState.isNodeReachable,
+                    watchConnectionStatus = watchState.connectionStatus(),
                     watchLastSeenMs = watchState.lastSeenMs
                 )
             }
@@ -202,6 +209,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         val formattedName = if (watchState.watchName.isNotBlank()) watchState.watchName.substringBefore(" (").trim() else "Galaxy Watch6 Classic"
         return FullSettingsState(
             isWatchConnected = watchState.isEffectivelyConnected(),
+            isWatchNodeReachable = watchState.isNodeReachable,
+            watchConnectionStatus = watchState.connectionStatus(),
             watchName = formattedName,
             watchLastUpdatedMs = watchState.lastUpdated,
             watchLastSeenMs = watchState.lastSeenMs,

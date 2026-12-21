@@ -30,6 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -50,6 +52,12 @@ data class IncomingVitalsPacket(
     val skinTempStatus: String? = null,
     val skinTempHistory: List<Float>? = null
 )
+
+enum class WatchConnectionStatus {
+    CONNECTED_LIVE,
+    CONNECTED_DELAYED,
+    DISCONNECTED
+}
 
 data class WatchVitalsState(
     val liveHr: Int? = null,
@@ -74,13 +82,28 @@ data class WatchVitalsState(
     val isNodeReachable: Boolean = false,
     val lastPacketReceivedMs: Long = 0L
 ) {
+    /**
+     * Timestamp used to determine live transport freshness.
+     * Strictly tracks when a real watch packet/batch was received on the phone
+     * so historical/backfilled timestamps or Health Connect fallbacks (markPacketReceived = false)
+     * cannot spoof live watch connectivity.
+     */
     val lastSeenMs: Long
-        get() = maxOf(lastPacketReceivedMs, lastUpdated)
+        get() = lastPacketReceivedMs
 
-    fun isEffectivelyConnected(nowMs: Long = System.currentTimeMillis()): Boolean {
-        val seen = lastSeenMs
-        val isFresh = seen > 0L && (nowMs - seen) <= WatchVitalsRepository.CONNECTION_STALE_TIMEOUT_MS
-        return isNodeReachable && isFresh
+    fun isStreamLive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        lastPacketReceivedMs > 0L && (nowMs - lastPacketReceivedMs) <= WatchVitalsRepository.CONNECTION_LIVE_TIMEOUT_MS
+
+    fun isStreamFresh(nowMs: Long = System.currentTimeMillis()): Boolean =
+        lastPacketReceivedMs > 0L && (nowMs - lastPacketReceivedMs) <= WatchVitalsRepository.CONNECTION_STALE_TIMEOUT_MS
+
+    fun isEffectivelyConnected(nowMs: Long = System.currentTimeMillis()): Boolean =
+        isNodeReachable && isStreamFresh(nowMs)
+
+    fun connectionStatus(nowMs: Long = System.currentTimeMillis()): WatchConnectionStatus = when {
+        isNodeReachable && isStreamLive(nowMs) -> WatchConnectionStatus.CONNECTED_LIVE
+        isNodeReachable -> WatchConnectionStatus.CONNECTED_DELAYED
+        else -> WatchConnectionStatus.DISCONNECTED
     }
 }
 
@@ -205,11 +228,7 @@ class WatchVitalsRepository private constructor(private val context: Context) {
             val list: List<TimestampedTempPoint> = gson.fromJson(raw, type) ?: emptyList()
             val cutoff = System.currentTimeMillis() - 24 * 3600 * 1000L
             val filtered = list.filter { it.timestampMs >= cutoff && it.tempF > 0f }
-            val trimmed = if (filtered.size > MAX_SKIN_TEMP_HISTORY_POINTS) {
-                filtered.takeLast(MAX_SKIN_TEMP_HISTORY_POINTS)
-            } else {
-                filtered
-            }
+            val trimmed = downsampleSkinTempPointsForHistory(filtered, MAX_SKIN_TEMP_HISTORY_POINTS)
             if (trimmed.size < list.size) {
                 prefs.edit()
                     .putString(KEY_LAST_TIMESTAMPED_SKIN_TEMP_HISTORY, gson.toJson(trimmed))
@@ -290,6 +309,9 @@ class WatchVitalsRepository private constructor(private val context: Context) {
 
     private val _lastPacketReceivedMs = MutableStateFlow(0L)
     val lastPacketReceivedMs: StateFlow<Long> = _lastPacketReceivedMs.asStateFlow()
+
+    private val isCheckingNodes = AtomicBoolean(false)
+    private val consecutiveNodeCheckFailures = AtomicInteger(0)
 
     private val _state = MutableStateFlow(
         WatchVitalsState(
@@ -434,23 +456,99 @@ class WatchVitalsRepository private constructor(private val context: Context) {
                     }
                     prefs.edit().putBoolean(KEY_SKIN_TEMP_PREFS_MIGRATED, true).apply()
                 }
+                val totalRows = skinTempDao.getRowCount()
+                val latestEntity = skinTempDao.getLatestReading()
                 val cutoff24h = System.currentTimeMillis() - 24 * 3600 * 1000L
                 val entities = skinTempDao.loadReadingsSince(cutoff24h)
-                if (entities.isNotEmpty()) {
-                    val points = entities
-                        .filter { it.tempF > 0f }
-                        .map { entity ->
+                val validEntities = entities.filter { it.tempF > 0f }
+                val points = if (validEntities.isNotEmpty()) {
+                    downsampleSkinTempPointsForHistory(
+                        validEntities.map { entity ->
                             TimestampedTempPoint(
                                 timestampMs = entity.timestampMs,
                                 tempF = entity.tempF,
                                 isOnWrist = entity.isOnWrist,
                                 isCharging = entity.isCharging
                             )
+                        },
+                        MAX_SKIN_TEMP_HISTORY_POINTS
+                    )
+                } else {
+                    emptyList()
+                }
+                Log.d(
+                    TAG,
+                    "skin_temp_readings Room startup: totalRows=$totalRows, latestTimestampMs=${latestEntity?.timestampMs}, last24hRows=${entities.size}, hydratedPoints=${points.size}"
+                )
+
+                val editor = prefs.edit()
+                var prefsChanged = false
+
+                if (latestEntity != null && latestEntity.tempF > 0f &&
+                    (_skinTempLastUpdatedMs.value <= 0L || _skinTempF.value <= 0f || latestEntity.timestampMs > _skinTempLastUpdatedMs.value)
+                ) {
+                    val hydratedBaseline = if (latestEntity.baselineF > 0f) latestEntity.baselineF else _skinTempBaselineF.value
+                    val hydratedDelta = if (latestEntity.deltaF != 0f || hydratedBaseline <= 0f) {
+                        latestEntity.deltaF
+                    } else {
+                        ((latestEntity.tempF - hydratedBaseline) * 10f).roundToInt() / 10f
+                    }
+                    val hydratedStatus = latestEntity.status.ifBlank { _skinTempStatus.value }
+                    val hydratedSparkline = if (_skinTempHistory.value.isEmpty() && points.isNotEmpty()) {
+                        points.takeLast(30).map { it.tempF }
+                    } else {
+                        _skinTempHistory.value
+                    }
+                    editor.putLong(KEY_LAST_SKIN_TEMP_UPDATED_TIME, latestEntity.timestampMs)
+                        .putFloat(KEY_LAST_SKIN_TEMP, latestEntity.tempF)
+                        .putFloat(KEY_LAST_SKIN_TEMP_BASELINE, hydratedBaseline)
+                        .putFloat(KEY_LAST_SKIN_TEMP_DELTA, hydratedDelta)
+                        .putString(KEY_LAST_SKIN_TEMP_STATUS, hydratedStatus)
+                    if (hydratedSparkline.isNotEmpty()) {
+                        editor.putString(KEY_LAST_SKIN_TEMP_HISTORY, hydratedSparkline.joinToString(","))
+                    }
+                    prefsChanged = true
+
+                    _skinTempLastUpdatedMs.value = latestEntity.timestampMs
+                    _skinTempF.value = latestEntity.tempF
+                    _skinTempBaselineF.value = hydratedBaseline
+                    _skinTempBaselineDeltaF.value = hydratedDelta
+                    _skinTempStatus.value = hydratedStatus
+                    _skinTempHistory.value = hydratedSparkline
+                }
+
+                if (points.isNotEmpty()) {
+                    editor.putString(KEY_LAST_TIMESTAMPED_SKIN_TEMP_HISTORY, gson.toJson(points))
+                    prefsChanged = true
+                    historyStateMutex.withLock {
+                        _timestampedSkinTempHistory.value = points
+                        _state.update { current ->
+                            current.copy(
+                                skinTempF = _skinTempF.value,
+                                skinTempBaselineF = _skinTempBaselineF.value,
+                                skinTempBaselineDeltaF = _skinTempBaselineDeltaF.value,
+                                skinTempStatus = _skinTempStatus.value,
+                                skinTempHistory = _skinTempHistory.value,
+                                skinTempLastUpdatedMs = _skinTempLastUpdatedMs.value,
+                                timestampedSkinTempHistory = points
+                            )
                         }
-                        .takeLast(MAX_SKIN_TEMP_HISTORY_POINTS)
-                    _timestampedSkinTempHistory.value = points
-                    _state.update { it.copy(timestampedSkinTempHistory = points) }
+                    }
                     Log.d(TAG, "Hydrated ${points.size} skin temp readings from Room on init")
+                } else if (prefsChanged) {
+                    _state.update { current ->
+                        current.copy(
+                            skinTempF = _skinTempF.value,
+                            skinTempBaselineF = _skinTempBaselineF.value,
+                            skinTempBaselineDeltaF = _skinTempBaselineDeltaF.value,
+                            skinTempStatus = _skinTempStatus.value,
+                            skinTempHistory = _skinTempHistory.value,
+                            skinTempLastUpdatedMs = _skinTempLastUpdatedMs.value
+                        )
+                    }
+                }
+                if (prefsChanged) {
+                    editor.apply()
                 }
             } catch (e: Throwable) {
                 Log.e(TAG, "Error migrating/loading skin temp readings from Room", e)
@@ -602,11 +700,7 @@ class WatchVitalsRepository private constructor(private val context: Context) {
             }
         }
         mergedList.sortBy { it.timestampMs }
-        val trimmed = if (mergedList.size > MAX_SKIN_TEMP_HISTORY_POINTS) {
-            mergedList.takeLast(MAX_SKIN_TEMP_HISTORY_POINTS)
-        } else {
-            mergedList
-        }
+        val trimmed = downsampleSkinTempPointsForHistory(mergedList, MAX_SKIN_TEMP_HISTORY_POINTS)
         val nowMs = System.currentTimeMillis()
         if (nowMs - lastTempPrefsPersistMs >= STRESS_PREFS_PERSIST_INTERVAL_MS) {
             lastTempPrefsPersistMs = nowMs
@@ -747,6 +841,7 @@ class WatchVitalsRepository private constructor(private val context: Context) {
             maybePruneOldVitals()
 
             val receivedNowMs = System.currentTimeMillis()
+            consecutiveNodeCheckFailures.set(0)
             _lastPacketReceivedMs.value = receivedNowMs
             _isNodeReachable.value = true
             _state.update { current ->
@@ -812,6 +907,7 @@ class WatchVitalsRepository private constructor(private val context: Context) {
         val time = if (timestamp > 0L) timestamp else nowWallMs
         val isNewerThanCurrent = time >= _lastUpdated.value
         if (markPacketReceived) {
+            consecutiveNodeCheckFailures.set(0)
             _lastPacketReceivedMs.value = nowWallMs
             _isNodeReachable.value = true
         }
@@ -1116,14 +1212,13 @@ class WatchVitalsRepository private constructor(private val context: Context) {
                 tempPointAppended = true
             }
         }
-        currentTimedTempPoints.sortBy { it.timestampMs }
-        if (currentTimedTempPoints.size > MAX_SKIN_TEMP_HISTORY_POINTS) {
-            val excess = currentTimedTempPoints.size - MAX_SKIN_TEMP_HISTORY_POINTS
-            repeat(excess) { currentTimedTempPoints.removeAt(0) }
-        }
+        val finalTimedTempPoints = downsampleSkinTempPointsForHistory(
+            currentTimedTempPoints,
+            MAX_SKIN_TEMP_HISTORY_POINTS
+        )
 
         if (tempPointAppended) {
-            editor.putString(KEY_LAST_TIMESTAMPED_SKIN_TEMP_HISTORY, gson.toJson(currentTimedTempPoints))
+            editor.putString(KEY_LAST_TIMESTAMPED_SKIN_TEMP_HISTORY, gson.toJson(finalTimedTempPoints))
         }
 
         if (isNewerThanCurrent) {
@@ -1145,7 +1240,7 @@ class WatchVitalsRepository private constructor(private val context: Context) {
         _skinTempStatus.value = validSkinTempStat
         _skinTempHistory.value = updatedSkinTempHist
         _skinTempLastUpdatedMs.value = validSkinTempLastUpdatedMs
-        _timestampedSkinTempHistory.value = currentTimedTempPoints
+        _timestampedSkinTempHistory.value = finalTimedTempPoints
         _lastWristOnTimeMs.value = validLastWristOnTimeMs
 
         _state.update { current ->
@@ -1166,7 +1261,7 @@ class WatchVitalsRepository private constructor(private val context: Context) {
                 skinTempStatus = validSkinTempStat,
                 skinTempHistory = updatedSkinTempHist,
                 skinTempLastUpdatedMs = validSkinTempLastUpdatedMs,
-                timestampedSkinTempHistory = currentTimedTempPoints,
+                timestampedSkinTempHistory = finalTimedTempPoints,
                 lastWristOnTimeMs = validLastWristOnTimeMs,
                 statusIntervals = _statusIntervals.value,
                 isNodeReachable = _isNodeReachable.value,
@@ -1176,33 +1271,58 @@ class WatchVitalsRepository private constructor(private val context: Context) {
     }
 
     fun checkConnectedNodes() {
+        if (!isCheckingNodes.compareAndSet(false, true)) return
         scope.launch {
+            val packetTimeAtPollStart = _lastPacketReceivedMs.value
             try {
                 val nodeClient = Wearable.getNodeClient(context)
                 val nodes = nodeClient.connectedNodes.await()
                 val connectedNode = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull()
-                val reachable = connectedNode != null
-                val rawName = connectedNode?.displayName
-                val updatedName = if (!rawName.isNullOrBlank()) {
-                    val name = rawName.substringBefore(" (").trim()
-                    prefs.edit().putString(KEY_LAST_WATCH_NAME, name).apply()
-                    _watchName.value = name
-                    name
+                if (connectedNode != null) {
+                    consecutiveNodeCheckFailures.set(0)
+                    val rawName = connectedNode.displayName
+                    val updatedName = if (rawName.isNotBlank()) {
+                        val name = rawName.substringBefore(" (").trim()
+                        prefs.edit().putString(KEY_LAST_WATCH_NAME, name).apply()
+                        _watchName.value = name
+                        name
+                    } else {
+                        _watchName.value
+                    }
+                    _isNodeReachable.value = true
+                    _state.update { current ->
+                        current.copy(
+                            watchName = updatedName,
+                            isNodeReachable = true
+                        )
+                    }
                 } else {
-                    _watchName.value
-                }
-                _isNodeReachable.value = reachable
-                _state.update { current ->
-                    current.copy(
-                        watchName = updatedName,
-                        isNodeReachable = reachable
-                    )
+                    handleNodeCheckFailure(packetTimeAtPollStart, "No connected Wearable nodes returned")
                 }
             } catch (e: Throwable) {
-                Log.e(TAG, "Error checking connected nodes", e)
-                _isNodeReachable.value = false
-                _state.update { it.copy(isNodeReachable = false) }
+                Log.w(TAG, "Transient error checking connected nodes: ${e.message}")
+                handleNodeCheckFailure(packetTimeAtPollStart, "Exception: ${e.message}")
+            } finally {
+                isCheckingNodes.set(false)
             }
+        }
+    }
+
+    private fun handleNodeCheckFailure(packetTimeAtPollStart: Long, reason: String) {
+        val nowMs = System.currentTimeMillis()
+        val latestPacketMs = _lastPacketReceivedMs.value
+        if (latestPacketMs > packetTimeAtPollStart) {
+            consecutiveNodeCheckFailures.set(0)
+            Log.d(TAG, "Ignoring node check failure ($reason); packet arrived during poll")
+            return
+        }
+        val failures = consecutiveNodeCheckFailures.incrementAndGet()
+        if (shouldClearNodeReachability(failures, latestPacketMs, nowMs)) {
+            Log.w(TAG, "Marking watch node unreachable after $failures consecutive failures ($reason)")
+            _isNodeReachable.value = false
+            _state.update { it.copy(isNodeReachable = false) }
+        } else {
+            Log.d(TAG, "Holding watch node reachable on failure #$failures ($reason)")
         }
     }
 
@@ -1243,14 +1363,17 @@ class WatchVitalsRepository private constructor(private val context: Context) {
         private const val KEY_LAST_WRIST_ON_TIME = "last_wrist_on_time"
         private const val KEY_LAST_IS_CHARGING = "last_is_charging"
         private const val SKIN_TEMP_DEDUP_INTERVAL_MS = 300_000L
-        private const val MAX_SKIN_TEMP_HISTORY_POINTS = 500
+        private const val MAX_SKIN_TEMP_HISTORY_POINTS = 1500
         private const val MAX_STRESS_HISTORY_POINTS = 1500
         private const val STRESS_PREFS_PERSIST_INTERVAL_MS = 30_000L
         private const val BASELINE_REFRESH_INTERVAL_MS = 60 * 60 * 1000L
         private const val DB_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000L
         private const val VITAL_RETENTION_DAYS = 90L
         private const val BASELINE_WINDOW_DAYS = 14L
-        const val CONNECTION_STALE_TIMEOUT_MS = 45_000L
+        const val CONNECTION_LIVE_TIMEOUT_MS = 90_000L
+        const val CONNECTION_STALE_TIMEOUT_MS = 180_000L
+        const val NODE_UNREACHABLE_FAILURE_THRESHOLD = 2
+        const val NODE_PACKET_RECENT_GRACE_MS = 30_000L
 
         @Volatile
         private var INSTANCE: WatchVitalsRepository? = null
@@ -1297,4 +1420,52 @@ internal fun downsampleStressPointsForHistory(
     } else {
         result
     }
+}
+
+internal fun downsampleSkinTempPointsForHistory(
+    points: List<TimestampedTempPoint>,
+    maxPoints: Int = 1500
+): List<TimestampedTempPoint> {
+    if (points.size <= maxPoints) return points
+    val sorted = points.sortedBy { it.timestampMs }
+    val bucketMs = 60_000L
+    val result = ArrayList<TimestampedTempPoint>(minOf(sorted.size, maxPoints))
+    var currentBucket = Long.MIN_VALUE
+    var currentSample: TimestampedTempPoint? = null
+
+    for (pt in sorted) {
+        val bucket = pt.timestampMs / bucketMs
+        val prev = currentSample
+        if (prev == null) {
+            currentBucket = bucket
+            currentSample = pt
+        } else if (bucket != currentBucket || prev.isOnWrist != pt.isOnWrist || prev.isCharging != pt.isCharging) {
+            result.add(prev)
+            currentBucket = bucket
+            currentSample = pt
+        } else {
+            currentSample = pt
+        }
+    }
+    if (currentSample != null) {
+        result.add(currentSample)
+    }
+
+    return if (result.size > maxPoints) {
+        result.takeLast(maxPoints)
+    } else {
+        result
+    }
+}
+
+internal fun shouldClearNodeReachability(
+    consecutiveFailures: Int,
+    lastPacketReceivedMs: Long,
+    nowMs: Long,
+    failureThreshold: Int = WatchVitalsRepository.NODE_UNREACHABLE_FAILURE_THRESHOLD,
+    packetGraceMs: Long = WatchVitalsRepository.NODE_PACKET_RECENT_GRACE_MS
+): Boolean {
+    if (consecutiveFailures < failureThreshold) return false
+    val packetIsRecent = lastPacketReceivedMs > 0L && (nowMs - lastPacketReceivedMs) in -60_000L..packetGraceMs
+    return !packetIsRecent
 }
