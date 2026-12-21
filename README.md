@@ -13,7 +13,7 @@ A personal Android + Wear OS health dashboard, companion sensor streamer, and ho
 ## ⌚ Hardware & Ecosystem
 
 - **Wearable:** Samsung Galaxy Watch6 Classic (Wear OS, Samsung Health Sensor SDK `1.4.1`)
-- **CGM:** FreeStyle Libre 3 Plus (local ingestion via GlucoDataHandler broadcasts + optional Nightscout backfill)
+- **CGM:** FreeStyle Libre 3 Plus (local ingestion via GlucoDataHandler broadcasts + optional Nightscout backfill; sensor aging tracks a 15-day / 360-hour countdown with status thresholds)
 - **Health Aggregators:** Samsung Health Data SDK `1.1.0` & Android Health Connect `1.1.0`
 - **Optional Integrations:** Self-hosted HealthLog API sync & on-device AI Coach (MediaPipe GenAI / Gemma 3 1B `.task` model)
 
@@ -56,6 +56,11 @@ For deeper architecture notes and V2 planning specs, see [docs/00-index.md](docs
 4. For sideloaded Samsung Health access, enable **Developer Mode** in *Samsung Health → Settings → About Samsung Health* (tap the version number repeatedly until developer mode unlocks).
 5. Set battery optimization to **Unrestricted** for the phone app, Wear OS companion, Health Connect, and Samsung Health for reliable background updates.
 6. Long-press your home screen to add the Glance widgets (`Vitals Overview`, `Vitals Compact`, `Glucose`, `Time in Range`).
+
+**GitHub Releases APK filenames:**
+- Phone (`:app`): `app-release.apk` / `app-debug.apk`
+- Wear OS (`:chrittershealthvitals`): `wear os-release.apk` / `wear os-debug.apk` (or `wear os.apk`)
+- Checksums: `SHA256SUMS.txt`
 
 *Note: Release signing uses debug signing config in this personal repo; provide your own keystore via an untracked `key.properties` if you want custom release builds. Never commit signing keys, `local.properties`, tokens, or compiled APKs/AABs.*
 
