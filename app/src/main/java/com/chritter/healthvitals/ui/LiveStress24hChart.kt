@@ -55,6 +55,7 @@ import kotlin.math.roundToInt
 internal enum class StressGapKind {
     OFF_WRIST,
     CHARGING,
+    NO_DATA,
     CALIBRATING
 }
 
@@ -68,6 +69,7 @@ internal data class StressGapBand(
 private fun VitalsGapReason.toStressGapKind(): StressGapKind = when (this) {
     VitalsGapReason.CHARGING -> StressGapKind.CHARGING
     VitalsGapReason.OFF_WRIST -> StressGapKind.OFF_WRIST
+    VitalsGapReason.NO_DATA -> StressGapKind.NO_DATA
 }
 
 @Immutable
@@ -121,6 +123,7 @@ private data class StressAxisTickLayout(
 
 private val ChargingIconColor = Color(0xFFFBBF24)
 private val OffWristAccent = Color(0xFF94A3B8)
+private val NoDataAccent = Color(0xFF71717A)
 private val CalibratingAccent = Color(0xFFA5B4FC)
 private val GridColor = Color(0xFF2C2C2E)
 private val MutedGrey = Color(0xFF8E8E93)
@@ -139,6 +142,14 @@ private val OffWristGapStyle = StressGapStyle(
     badgeBg = Color(0x2E64748B),
     badgeBorder = Color(0x8094A3B8),
     iconColor = Color(0xFFCBD5E1)
+)
+
+private val NoDataGapStyle = StressGapStyle(
+    bandBg = Color(0x1652525B),
+    borderColor = Color(0x5571717A),
+    badgeBg = Color(0x2452525B),
+    badgeBorder = Color(0x6671717A),
+    iconColor = Color(0xFFA1A1AA)
 )
 
 private val CalibratingGapStyle = StressGapStyle(
@@ -233,11 +244,18 @@ private fun mergeAndNormalizeStressGaps(rawGaps: List<StressGapBand>): List<Stre
         addAll(keptOffWrist)
     }
 
-    val rawCalibrating = mergeSameReason(rawGaps.filter { it.kind == StressGapKind.CALIBRATING })
-    val keptCalibrating = subtractStressGaps(rawCalibrating, powerGaps, StressGapKind.CALIBRATING)
+    val rawNoData = mergeSameReason(rawGaps.filter { it.kind == StressGapKind.NO_DATA })
+    val keptNoData = subtractStressGaps(rawNoData, powerGaps, StressGapKind.NO_DATA)
+    val solidGaps = ArrayList<StressGapBand>(powerGaps.size + keptNoData.size).apply {
+        addAll(powerGaps)
+        addAll(keptNoData)
+    }
 
-    val combined = ArrayList<StressGapBand>(powerGaps.size + keptCalibrating.size)
-    combined.addAll(powerGaps)
+    val rawCalibrating = mergeSameReason(rawGaps.filter { it.kind == StressGapKind.CALIBRATING })
+    val keptCalibrating = subtractStressGaps(rawCalibrating, solidGaps, StressGapKind.CALIBRATING)
+
+    val combined = ArrayList<StressGapBand>(solidGaps.size + keptCalibrating.size)
+    combined.addAll(solidGaps)
     combined.addAll(keptCalibrating)
     combined.sortBy { it.startMs }
     return combined
@@ -1122,6 +1140,7 @@ fun LiveStress24hChart(
                 val style = when (band.gap.kind) {
                     StressGapKind.CHARGING -> ChargingGapStyle
                     StressGapKind.OFF_WRIST -> OffWristGapStyle
+                    StressGapKind.NO_DATA -> NoDataGapStyle
                     StressGapKind.CALIBRATING -> CalibratingGapStyle
                 }
 
@@ -1190,6 +1209,13 @@ fun LiveStress24hChart(
                             center = badgeCenter,
                             sizePx = badgeIconSize,
                             color = style.iconColor
+                        )
+                        StressGapKind.NO_DATA -> drawLine(
+                            color = style.iconColor,
+                            start = Offset(badgeCenter.x - badgeIconSize * 0.35f, badgeCenter.y),
+                            end = Offset(badgeCenter.x + badgeIconSize * 0.35f, badgeCenter.y),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round
                         )
                         StressGapKind.CALIBRATING -> drawStressCalibratingWaveIcon(
                             center = badgeCenter,
@@ -1488,6 +1514,7 @@ fun LiveStress24hChart(
                         val (gapReasonStr, gapColor) = when (hitGap.kind) {
                             StressGapKind.CHARGING -> "Watch Charging" to ChargingIconColor
                             StressGapKind.OFF_WRIST -> "Watch Off-Wrist" to OffWristAccent
+                            StressGapKind.NO_DATA -> "No Data" to NoDataAccent
                             StressGapKind.CALIBRATING -> "HRV Calibrating" to CalibratingAccent
                         }
                         val durationMin = ((hitGap.endMs - hitGap.startMs) / 60_000L).toInt().coerceAtLeast(1)

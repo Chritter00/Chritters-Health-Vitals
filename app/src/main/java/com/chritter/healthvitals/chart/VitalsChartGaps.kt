@@ -5,7 +5,8 @@ import com.chritter.healthvitals.model.TimestampedTempPoint
 
 enum class VitalsGapReason {
     OFF_WRIST,
-    CHARGING
+    CHARGING,
+    NO_DATA
 }
 
 data class VitalsChartGap(
@@ -38,9 +39,9 @@ private const val MIN_SINGLE_POINT_GAP_MS = 60_000L
  *   always produce gap bands at their exact spans.
  * - Brief on-wrist sensor dropouts (< [silentBlackoutMs]) with no off-wrist/charging evidence
  *   are intentionally NOT flagged as gaps so charts can bridge sparse readings cleanly.
- * - True long telemetry blackouts (>= [silentBlackoutMs]) still produce `OFF_WRIST` bands
+ * - True long telemetry blackouts (>= [silentBlackoutMs]) produce `NO_DATA` bands
  *   only across spans not already covered by explicit intervals.
- * - `CHARGING` takes priority over `OFF_WRIST` without discarding trailing `OFF_WRIST` tails.
+ * - `CHARGING` takes priority over `OFF_WRIST`, and both take priority over `NO_DATA`.
  */
 fun calculateUnifiedChartGaps(
     stressPoints: List<TimestampedStressPoint>,
@@ -170,7 +171,7 @@ fun calculateUnifiedChartGaps(
             val p2Ms = validPoints[idx + 1].timestampMs
             if (p2Ms - p1Ms >= silentBlackoutMs) {
                 val uncoveredSpans = subtractIntervals(
-                    base = listOf(VitalsChartGap(p1Ms, p2Ms, VitalsGapReason.OFF_WRIST)),
+                    base = listOf(VitalsChartGap(p1Ms, p2Ms, VitalsGapReason.NO_DATA)),
                     subtractors = explicitCoverage
                 )
                 for (span in uncoveredSpans) {
@@ -199,7 +200,7 @@ fun calculateUnifiedChartGaps(
             }
         } else if (windowEndMs - lastValidMs >= silentBlackoutMs) {
             val uncoveredTail = subtractIntervals(
-                base = listOf(VitalsChartGap(lastValidMs, windowEndMs, VitalsGapReason.OFF_WRIST)),
+                base = listOf(VitalsChartGap(lastValidMs, windowEndMs, VitalsGapReason.NO_DATA)),
                 subtractors = explicitCoverage
             )
             for (span in uncoveredTail) {
@@ -210,7 +211,7 @@ fun calculateUnifiedChartGaps(
         }
     }
 
-    // 5. Two-layer priority resolution: merge by reason, then subtract CHARGING from OFF_WRIST
+    // 5. Priority resolution: merge by reason, subtract CHARGING from OFF_WRIST, and both from NO_DATA
     val chargingMerged = mergeSameReasonGaps(
         rawGaps.filter { it.reason == VitalsGapReason.CHARGING }
     )
@@ -221,10 +222,19 @@ fun calculateUnifiedChartGaps(
         base = offWristMerged,
         subtractors = chargingMerged
     )
+    val explicitMerged = mergeAnyIntervals(chargingMerged + resolvedOffWrist)
+    val noDataMerged = mergeSameReasonGaps(
+        rawGaps.filter { it.reason == VitalsGapReason.NO_DATA }
+    )
+    val resolvedNoData = subtractIntervals(
+        base = noDataMerged,
+        subtractors = explicitMerged
+    )
 
-    val finalGaps = ArrayList<VitalsChartGap>(chargingMerged.size + resolvedOffWrist.size)
+    val finalGaps = ArrayList<VitalsChartGap>(chargingMerged.size + resolvedOffWrist.size + resolvedNoData.size)
     finalGaps.addAll(chargingMerged)
     finalGaps.addAll(resolvedOffWrist)
+    finalGaps.addAll(resolvedNoData)
     finalGaps.sortBy { it.startMs }
     return finalGaps
 }

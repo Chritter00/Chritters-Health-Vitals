@@ -133,6 +133,16 @@ private val TempOffWristGapStyle = TempGapStyle(
     iconColor = Color(0xFFCBD5E1)
 )
 
+private val TempNoDataAccent = Color(0xFF71717A)
+
+private val TempNoDataGapStyle = TempGapStyle(
+    bandBg = Color(0x1652525B),
+    borderColor = Color(0x5571717A),
+    badgeBg = Color(0x2452525B),
+    badgeBorder = Color(0x6671717A),
+    iconColor = Color(0xFFA1A1AA)
+)
+
 private fun mergeAndNormalizeTempGaps(rawGaps: List<TempGapBand>): List<TempGapBand> {
     if (rawGaps.isEmpty()) return emptyList()
 
@@ -201,9 +211,35 @@ private fun mergeAndNormalizeTempGaps(rawGaps: List<TempGapBand>): List<TempGapB
     }
 
     val finalCharging = mergeSameReason(charging)
-    val combined = ArrayList<TempGapBand>(finalCharging.size + keptOffWrist.size)
-    combined.addAll(finalCharging)
-    combined.addAll(keptOffWrist)
+    val explicitGaps = ArrayList<TempGapBand>(finalCharging.size + keptOffWrist.size).apply {
+        addAll(finalCharging)
+        addAll(keptOffWrist)
+    }
+
+    val rawNoData = mergeSameReason(rawGaps.filter { it.reason == VitalsGapReason.NO_DATA })
+    val keptNoData = ArrayList<TempGapBand>()
+    for (nd in rawNoData) {
+        var pieces = listOf(nd.startMs to nd.endMs)
+        for (ex in explicitGaps) {
+            val nextPieces = ArrayList<Pair<Long, Long>>()
+            for ((s, e) in pieces) {
+                if (ex.endMs <= s || ex.startMs >= e) {
+                    nextPieces.add(s to e)
+                } else {
+                    if (ex.startMs > s) nextPieces.add(s to ex.startMs)
+                    if (ex.endMs < e) nextPieces.add(ex.endMs to e)
+                }
+            }
+            pieces = nextPieces
+        }
+        for ((s, e) in pieces) {
+            if (e > s) keptNoData.add(TempGapBand(s, e, VitalsGapReason.NO_DATA))
+        }
+    }
+
+    val combined = ArrayList<TempGapBand>(explicitGaps.size + keptNoData.size)
+    combined.addAll(explicitGaps)
+    combined.addAll(keptNoData)
     combined.sortBy { it.startMs }
     return combined
 }
@@ -1115,6 +1151,7 @@ fun SkinTemp24hChart(
                 val style = when (band.gap.reason) {
                     VitalsGapReason.CHARGING -> TempChargingGapStyle
                     VitalsGapReason.OFF_WRIST -> TempOffWristGapStyle
+                    VitalsGapReason.NO_DATA -> TempNoDataGapStyle
                 }
 
                 drawRect(
@@ -1161,6 +1198,13 @@ fun SkinTemp24hChart(
                             center = badgeCenter,
                             sizePx = badgeIconSize,
                             color = style.iconColor
+                        )
+                        VitalsGapReason.NO_DATA -> drawLine(
+                            color = style.iconColor,
+                            start = Offset(badgeCenter.x - badgeIconSize * 0.35f, badgeCenter.y),
+                            end = Offset(badgeCenter.x + badgeIconSize * 0.35f, badgeCenter.y),
+                            strokeWidth = 1.6.dp.toPx(),
+                            cap = StrokeCap.Round
                         )
                     }
                     lastDrawnBadgeX = badgeCenterX
@@ -1440,17 +1484,17 @@ fun SkinTemp24hChart(
                     var scrubDotColor: Color? = null
 
                     val tooltip = if (hitGap != null) {
-                        val gapReasonStr = if (hitGap.reason == VitalsGapReason.CHARGING) {
-                            "Watch Charging"
-                        } else {
-                            "Watch Off-Wrist"
+                        val (gapReasonStr, gapColor) = when (hitGap.reason) {
+                            VitalsGapReason.CHARGING -> "Watch Charging" to TempChargingIconColor
+                            VitalsGapReason.OFF_WRIST -> "Watch Off-Wrist" to TempOffWristAccent
+                            VitalsGapReason.NO_DATA -> "No Data" to TempNoDataAccent
                         }
                         val durationMin = ((hitGap.endMs - hitGap.startMs) / 60_000L).toInt().coerceAtLeast(1)
                         val timeSpan = "${tooltipTimeFormat.format(Date(hitGap.startMs))} - ${tooltipTimeFormat.format(Date(hitGap.endMs))} (${durationMin}m)"
                         TempTooltipData(
                             title = gapReasonStr,
                             detail = timeSpan,
-                            color = if (hitGap.reason == VitalsGapReason.CHARGING) TempChargingIconColor else TempOffWristAccent
+                            color = gapColor
                         )
                     } else {
                         val sortedValid = data?.scrubSortedPoints ?: emptyList()

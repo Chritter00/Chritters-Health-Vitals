@@ -298,7 +298,24 @@ class SensorStreamService : Service(), SensorEventListener {
             val action = intent?.action ?: return
             when (action) {
                 Intent.ACTION_POWER_CONNECTED -> cachedIsCharging = true
-                Intent.ACTION_POWER_DISCONNECTED -> cachedIsCharging = false
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    cachedIsCharging = false
+                    Log.d(TAG, "Power disconnected: re-evaluating on-wrist state and notifying phone immediately.")
+                    evaluateOnWristState()
+                    if (rawAndroidOnWrist) {
+                        if (!isHealthServiceConnected) {
+                            connectSamsungHealthService()
+                        } else {
+                            startHeartRateTracker()
+                            if (skinTempDutyCycleJob?.isActive != true) {
+                                startSkinTempDutyCycle()
+                            }
+                        }
+                    }
+                    val packetBpm = if (isConfirmedOnWrist) lastValidBpm else 0
+                    enqueuePacket(bpm = packetBpm, isOnWrist = isConfirmedOnWrist, forceOutbox = true)
+                    flushBufferInternal(isUrgentOverride = true)
+                }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
                     val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
@@ -924,8 +941,15 @@ class SensorStreamService : Service(), SensorEventListener {
         val shouldStartDebounce: Boolean
         val hardwareOffWrist: Boolean
         synchronized(wristStateLock) {
-            val rawIsOnWrist = rawAndroidOnWrist && rawSamsungOnWrist
-            hardwareOffWrist = !rawAndroidOnWrist
+            val hasHardwareOffBodySensor = offBodySensor != null
+            // Optical hrStatus == -3 alone must never trigger off-wrist when hardware off-body reports on-wrist.
+            // Fall back to rawSamsungOnWrist only when the hardware off-body sensor is unavailable.
+            val rawIsOnWrist = if (hasHardwareOffBodySensor) {
+                rawAndroidOnWrist
+            } else {
+                rawAndroidOnWrist && rawSamsungOnWrist
+            }
+            hardwareOffWrist = hasHardwareOffBodySensor && !rawAndroidOnWrist
             if (rawIsOnWrist) {
                 shouldCancelDebounce = true
                 shouldTransitionOn = !isConfirmedOnWrist
@@ -938,7 +962,7 @@ class SensorStreamService : Service(), SensorEventListener {
         }
 
         if (shouldCancelDebounce) {
-            // Cancel any pending off-wrist debounce timer immediately (or upgrade 30s optical debounce to 7s hardware debounce)
+            // Cancel any pending off-wrist debounce timer immediately (or upgrade optical fallback debounce to 7s hardware debounce)
             offWristDebounceJob?.cancel()
             offWristDebounceJob = null
         }
@@ -953,7 +977,12 @@ class SensorStreamService : Service(), SensorEventListener {
             offWristDebounceJob = serviceScope.launch {
                 delay(debounceMs)
                 val shouldTransitionOff = synchronized(wristStateLock) {
-                    !(rawAndroidOnWrist && rawSamsungOnWrist) && isConfirmedOnWrist
+                    val stillOffWrist = if (offBodySensor != null) {
+                        !rawAndroidOnWrist
+                    } else {
+                        !(rawAndroidOnWrist && rawSamsungOnWrist)
+                    }
+                    stillOffWrist && isConfirmedOnWrist
                 }
                 if (shouldTransitionOff) {
                     Log.d(TAG, "Off-wrist state maintained for ${debounceMs}ms. Declaring confirmed OFF-WRIST.")
@@ -967,7 +996,12 @@ class SensorStreamService : Service(), SensorEventListener {
 
     private fun transitionToOffWrist() {
         synchronized(wristStateLock) {
-            if (rawAndroidOnWrist && rawSamsungOnWrist) {
+            val backOnWrist = if (offBodySensor != null) {
+                rawAndroidOnWrist
+            } else {
+                rawAndroidOnWrist && rawSamsungOnWrist
+            }
+            if (backOnWrist) {
                 Log.d(TAG, "transitionToOffWrist aborted: watch already back on wrist.")
                 return
             }
