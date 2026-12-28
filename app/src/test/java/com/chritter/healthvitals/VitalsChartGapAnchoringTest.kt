@@ -496,4 +496,115 @@ class VitalsChartGapAnchoringTest {
         assertEquals(1, data.segments.size)
         assertEquals(gapStart, data.segments[0].last().timeMs)
     }
+
+    @Test
+    fun bothCharts_doNotBackfillChargingEndWithoutStartInsideWindowToLeftEdge() {
+        // Simulates a 24h rolling window where a CHARGING interval started before windowStart
+        // and ended at 9:12 AM, with valid readings before 00:54 and after 09:12 (missing/delayed 00:54-08:18).
+        val windowStart = 1_700_000_000_000L
+        val windowEnd = windowStart + 24 * hourMs
+        val sleepStartMs = windowStart + 1 * hourMs // e.g., ~00:54 relative
+        val sleepResumeMs = windowStart + 8 * hourMs + 24 * minuteMs // e.g., ~08:18 relative
+        val chargingEndMs = windowStart + 9 * hourMs + 18 * minuteMs // e.g., ~09:12 relative
+
+        val stressPoints = listOf(
+            TimestampedStressPoint(sleepStartMs, 38, 42, isOnWrist = true, isCharging = false),
+            TimestampedStressPoint(sleepResumeMs, 36, 44, isOnWrist = true, isCharging = false),
+            TimestampedStressPoint(chargingEndMs + 5 * minuteMs, 40, 38, isOnWrist = true, isCharging = false),
+            TimestampedStressPoint(windowEnd - 15 * minuteMs, 41, 37, isOnWrist = true, isCharging = false)
+        )
+        val tempPoints = listOf(
+            TimestampedTempPoint(sleepStartMs, 95.1f, isOnWrist = true, isCharging = false),
+            TimestampedTempPoint(sleepResumeMs, 95.0f, isOnWrist = true, isCharging = false),
+            TimestampedTempPoint(chargingEndMs + 5 * minuteMs, 94.9f, isOnWrist = true, isCharging = false),
+            TimestampedTempPoint(windowEnd - 15 * minuteMs, 95.0f, isOnWrist = true, isCharging = false)
+        )
+
+        // Charging interval whose start precedes the 24h window and ends at 9:12 AM
+        val staleChargingInterval = listOf(
+            DeviceStatusInterval(
+                startTimeMs = windowStart - 2 * hourMs,
+                endTimeMs = chargingEndMs,
+                reason = VitalsGapReason.CHARGING
+            )
+        )
+
+        val stressData = prepareStressChartData(
+            points = stressPoints,
+            timestampedSkinTempPoints = tempPoints,
+            isWatchOnWrist = true,
+            isCharging = false,
+            windowStartMs = windowStart,
+            windowEndMs = windowEnd,
+            timelineHours = 24,
+            gapLimitMs = 30 * minuteMs,
+            statusIntervals = staleChargingInterval
+        )
+        val tempData = prepareSkinTempChartData(
+            timestampedPoints = tempPoints,
+            timestampedStressPoints = stressPoints,
+            isWatchOnWrist = true,
+            isCharging = false,
+            history = emptyList(),
+            currentTemp = 95.0f,
+            baselineTemp = 95.0f,
+            windowStartMs = windowStart,
+            windowEndMs = windowEnd,
+            timelineHours = 24,
+            lastWristOnTimeMs = 0L,
+            gapLimitMs = 30 * minuteMs,
+            statusIntervals = staleChargingInterval
+        )
+
+        assertTrue(
+            "Stress chart must not backfill CHARGING to windowStartMs",
+            stressData.gaps.none { it.kind == StressGapKind.CHARGING }
+        )
+        assertTrue(
+            "Skin Temp chart must not backfill CHARGING to windowStartMs",
+            tempData.gaps.none { it.reason == VitalsGapReason.CHARGING }
+        )
+        assertTrue(
+            "Stress chart should represent delayed overnight data as NO_DATA",
+            stressData.gaps.any { it.kind == StressGapKind.NO_DATA && it.startMs == sleepStartMs && it.endMs == sleepResumeMs }
+        )
+        assertTrue(
+            "Skin Temp chart should represent delayed overnight data as NO_DATA",
+            tempData.gaps.any { it.reason == VitalsGapReason.NO_DATA && it.startMs == sleepStartMs && it.endMs == sleepResumeMs }
+        )
+    }
+
+    @Test
+    fun bothCharts_doNotMergeLongSilentBlackoutIntoUnbackedChargingPoint() {
+        val windowStart = 1_700_000_000_000L
+        val singleChargingMs = windowStart + 2 * hourMs
+        val resumedMs = windowStart + 9 * hourMs
+
+        val stressPoints = listOf(
+            TimestampedStressPoint(windowStart + 1 * hourMs, 39, 41, isOnWrist = true, isCharging = false),
+            TimestampedStressPoint(singleChargingMs, 0, 0, isOnWrist = false, isCharging = true),
+            TimestampedStressPoint(resumedMs, 40, 39, isOnWrist = true, isCharging = false),
+            TimestampedStressPoint(resumedMs + 30 * minuteMs, 40, 39, isOnWrist = true, isCharging = false)
+        )
+
+        val gaps = com.chritter.healthvitals.chart.calculateUnifiedChartGaps(
+            stressPoints = stressPoints,
+            tempPoints = emptyList(),
+            isWatchOnWrist = true,
+            isCharging = false,
+            windowStartMs = windowStart,
+            windowEndMs = resumedMs + 45 * minuteMs,
+            gapLimitMs = 30 * minuteMs,
+            statusIntervals = emptyList()
+        )
+
+        val chargingGaps = gaps.filter { it.reason == VitalsGapReason.CHARGING }
+        assertEquals(1, chargingGaps.size)
+        assertEquals(singleChargingMs, chargingGaps[0].startMs)
+        assertEquals(singleChargingMs + minuteMs, chargingGaps[0].endMs)
+
+        val noDataGaps = gaps.filter { it.reason == VitalsGapReason.NO_DATA }
+        assertTrue("Long silent gap after single charging point should be NO_DATA", noDataGaps.isNotEmpty())
+        assertTrue(noDataGaps.any { it.endMs == resumedMs })
+    }
 }

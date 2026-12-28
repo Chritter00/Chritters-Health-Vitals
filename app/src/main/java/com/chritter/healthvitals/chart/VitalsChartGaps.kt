@@ -59,11 +59,14 @@ fun calculateUnifiedChartGaps(
     val explicitStatusGaps = ArrayList<VitalsChartGap>(statusIntervals.size)
     val rawGaps = ArrayList<VitalsChartGap>()
 
-    // 1. Persisted status intervals from Room overlapping the window (authoritative)
+    // 1. Persisted status intervals from Room with an explicit start inside the window (authoritative).
+    //    Intervals whose startTimeMs precedes windowStartMs (e.g., an end event without a matching
+    //    start inside the window) are NOT backfilled to windowStartMs.
     for (interval in statusIntervals) {
         val rawEnd = interval.endTimeMs ?: windowEndMs
-        if (rawEnd <= windowStartMs || interval.startTimeMs >= windowEndMs) continue
-        val start = interval.startTimeMs.coerceIn(windowStartMs, windowEndMs)
+        if (interval.startTimeMs <= 0L || interval.startTimeMs < windowStartMs || interval.startTimeMs >= windowEndMs) continue
+        if (rawEnd <= windowStartMs) continue
+        val start = interval.startTimeMs
         val end = rawEnd.coerceIn(windowStartMs, windowEndMs)
         if (end > start) {
             val gap = VitalsChartGap(start, end, interval.reason)
@@ -121,10 +124,10 @@ fun calculateUnifiedChartGaps(
         }
 
         if (!coveredByRoom) {
-            if (nextPt != null && nextPt.timestampMs > runEnd) {
-                // Watch reported inactive and then went silent until nextPt
+            if (nextPt != null && nextPt.timestampMs > runEnd && (nextPt.timestampMs - runEnd) < silentBlackoutMs) {
+                // Watch reported inactive and briefly went silent until nextPt
                 runEnd = nextPt.timestampMs
-            } else if (nextPt == null && (!isWatchOnWrist || isCharging)) {
+            } else if (nextPt == null && (!isWatchOnWrist || isCharging) && (windowEndMs - runEnd) < silentBlackoutMs) {
                 runEnd = windowEndMs
             } else if (runEnd == runStart) {
                 runEnd = (runStart + MIN_SINGLE_POINT_GAP_MS).coerceAtMost(windowEndMs)
@@ -145,7 +148,12 @@ fun calculateUnifiedChartGaps(
     // 4. Handle long unexplained telemetry blackouts (>= silentBlackoutMs) & live trailing state
     val isCurrentlyInactive = !isWatchOnWrist || isCharging
     val liveReason = if (
-        isCharging || statusIntervals.any { it.endTimeMs == null && it.reason == VitalsGapReason.CHARGING }
+        isCharging || statusIntervals.any {
+            it.endTimeMs == null &&
+                it.reason == VitalsGapReason.CHARGING &&
+                it.startTimeMs >= windowStartMs &&
+                it.startTimeMs < windowEndMs
+        }
     ) {
         VitalsGapReason.CHARGING
     } else {
@@ -158,8 +166,9 @@ fun calculateUnifiedChartGaps(
                 it.endMs >= windowEndMs - MIN_SINGLE_POINT_GAP_MS && it.reason == liveReason
             }
             if (!hasLiveTail) {
-                val anchorStart = explicitCoverage.lastOrNull()?.endMs ?: windowStartMs
-                if (windowEndMs > anchorStart) {
+                val anchorStart = explicitCoverage.lastOrNull()?.endMs
+                    ?: if (liveReason == VitalsGapReason.CHARGING) null else windowStartMs
+                if (anchorStart != null && windowEndMs > anchorStart) {
                     rawGaps.add(VitalsChartGap(anchorStart, windowEndMs, liveReason))
                 }
             }
